@@ -45,9 +45,11 @@ public class StxckUtil {
 
     public static boolean areMergable(ItemEntity itemEntity, ItemEntity itemEntity1) {
         var maxExtraSize = Staaaaaaaaaaaack.commonConfig.getMaxSize();
-        if (maxExtraSize - getExtraItemCount(itemEntity) < getTotalCount(itemEntity1)
-                && maxExtraSize - getExtraItemCount(itemEntity1) < getTotalCount(itemEntity)
-        ) {
+        if ((long) getTotalCount(itemEntity) + getTotalCount(itemEntity1) > Integer.MAX_VALUE
+                || !Objects.equals(((ItemEntityAccessor) itemEntity).dilm$getTarget(),
+                                   ((ItemEntityAccessor) itemEntity1).dilm$getTarget())
+                || (maxExtraSize - getExtraItemCount(itemEntity) < getTotalCount(itemEntity1)
+                && maxExtraSize - getExtraItemCount(itemEntity1) < getTotalCount(itemEntity))) {
             return false;
         }
 
@@ -163,6 +165,7 @@ public class StxckUtil {
         setExtraItemCount(supplier, 0);
         supplier.setItem(ItemStack.EMPTY);
         supplier.discard();
+        ItemLoad.merged();
     }
 
     public static boolean isBlackListItem(ItemStack itemStack) {

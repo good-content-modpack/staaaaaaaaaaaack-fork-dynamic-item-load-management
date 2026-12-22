@@ -4,8 +4,6 @@ import me.frankv.staaaaaaaaaaaack.config.StxckForgeClientConfig;
 import me.frankv.staaaaaaaaaaaack.config.StxckForgeCommonConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.entity.EntityJoinLevelEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -16,7 +14,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 public class StxckForgeInitializer {
     public StxckForgeInitializer() {
         var eventBus = MinecraftForge.EVENT_BUS;
-        eventBus.addListener(EventPriority.LOWEST, this::onEntityJoinLevel);
+        eventBus.addListener(ItemLoad::serverTick);
+        eventBus.addListener(ItemLoad::stopped);
 
         initConfigs();
         replaceAreMergePredicate();
@@ -47,7 +46,4 @@ public class StxckForgeInitializer {
         };
     }
 
-    private void onEntityJoinLevel(EntityJoinLevelEvent event) {
-        EventHandler.onEntityCreate(event.getEntity(), () -> event.setCanceled(true));
-    }
 }

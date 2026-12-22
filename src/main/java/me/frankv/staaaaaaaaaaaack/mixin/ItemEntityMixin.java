@@ -1,6 +1,8 @@
 package me.frankv.staaaaaaaaaaaack.mixin;
 
 import me.frankv.staaaaaaaaaaaack.Staaaaaaaaaaaack;
+import me.frankv.staaaaaaaaaaaack.ItemLoad;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -33,6 +35,18 @@ public abstract class ItemEntityMixin extends Entity {
 
     @Unique
     private boolean discardedTick = false;
+
+    @Unique private long dilm$start;
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void dilm$begin(CallbackInfo ci) {
+        if (!level().isClientSide) dilm$start = System.nanoTime();
+    }
+
+    @Inject(method = "tick", at = @At("RETURN"))
+    private void dilm$end(CallbackInfo ci) {
+        if (!level().isClientSide) ItemLoad.measured(System.nanoTime() - dilm$start);
+    }
 
 
     static {
@@ -77,22 +91,21 @@ public abstract class ItemEntityMixin extends Entity {
     private void tickInject(CallbackInfo ci) {
         discardedTick = false;
         refillItemStack(getThis());
+        if (level() instanceof ServerLevel server) ItemLoad.beforeAge(getThis(), server);
     }
 
     @Inject(method = "isMergable", at = @At("HEAD"), cancellable = true)
     private void replaceIsMergable(CallbackInfoReturnable<Boolean> cir) {
         var self = getThis();
-        var itemStack = self.getItem();
-        if (isBlackListItem(itemStack)
-                || getExtraItemCount(self) >= Staaaaaaaaaaaack.commonConfig.getMaxSize()) return;
-        cir.setReturnValue(isMergable(getThis()));
+        cir.setReturnValue(ItemLoad.canMerge(self) && isMergable(self)
+                && !isBlackListItem(self.getItem())
+                && getExtraItemCount(self) < Staaaaaaaaaaaack.commonConfig.getMaxSize());
     }
 
     @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
     private void replaceTryToMerge(ItemEntity itemEntity1, CallbackInfo ci) {
         var self = getThis();
-        if (isBlackListItem(self.getItem())) return;
-        tryToMerge(self, itemEntity1);
+        if (ItemLoad.canMerge(self) && ItemLoad.canMerge(itemEntity1)) tryToMerge(self, itemEntity1);
         ci.cancel();
     }
 

@@ -9,6 +9,9 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(ItemEntity.class)
 public interface ItemEntityAccessor {
+    @Accessor("target")
+    java.util.UUID dilm$getTarget();
+
     @Accessor
     int getPickupDelay();
 
