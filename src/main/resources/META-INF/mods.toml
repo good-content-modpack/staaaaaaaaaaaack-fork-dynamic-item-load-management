@@ -4,7 +4,7 @@ license="MIT"
 [[mods]]
 modId="staaaaaaaaaaaack"
 version="${file.jarVersion}"
-displayName="Dynamic Item Load Management"
+displayName="Staaaaaaaaaaaack (fork): Dynamic Item Load Management"
 authors="frankV, Good Content"
 description='''A Forge fork of Staaaaaaaaaaaack. Preserve drops while healthy, consolidate under sustained item load and expire only as a last resort.'''
 [[dependencies.staaaaaaaaaaaack]]

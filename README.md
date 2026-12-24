@@ -1,4 +1,4 @@
-# Dynamic Item Load Management
+# Staaaaaaaaaaaack (fork): Dynamic Item Load Management
 
 Experimental Forge 1.20.1 fork of [Staaaaaaaaaaaack by frankV](https://github.com/frank89722/Staaaaaaaaaaaack/tree/04bf4f52185012f5d87e2b21d52953de6074499c), based on the Common and Forge source trees. [MIT license](LICENSE). Install on both server and client **instead of** Staaaaaaaaaaaack, never alongside it. The original mod ID, configuration names and `StxckExtraItemCount` format are retained.
 
