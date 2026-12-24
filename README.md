@@ -13,6 +13,6 @@ Experimental Forge 1.20.1 fork of [Staaaaaaaaaaaack by frankV](https://github.co
 
 ## Build and test
 
-Use Java 17 and Forge 47.4.29. Run `./gradlew clean verifyFull stageRuntimeJar` for the policy tests and reobfuscated `build/libs/dynamic-item-load-management-0.1.0.jar`. These tests cover timing and expiry decisions, not actual Forge interactions.
+Use Java 17 and Forge 47.4.29. Run `./gradlew clean verifyFull stageRuntimeJar` for the policy tests and reobfuscated `build/libs/staaaaaaaaaaaack-fork-dynamic-item-load-management-0.1.0.jar`. These tests cover timing and expiry decisions, not actual Forge interactions.
 
 Before deployment, use a disposable world. Check same-block mining drops, pickup by two players, custom lifespans, overflow counts after save/restart and return to upstream. Compare ordinary mining and sustained identical and incompatible piles against upstream on the same server. Verify client overlays and rendering separately. No profiler, client physics mod or modpack is required for the controller.
