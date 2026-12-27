@@ -2,24 +2,27 @@ package me.frankv.staaaaaaaaaaaack.mixin;
 
 import me.frankv.staaaaaaaaaaaack.Staaaaaaaaaaaack;
 import me.frankv.staaaaaaaaaaaack.ItemLoad;
+import me.frankv.staaaaaaaaaaaack.ReserveCounts;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -32,9 +35,6 @@ import static me.frankv.staaaaaaaaaaaack.StxckUtil.*;
 public abstract class ItemEntityMixin extends Entity {
     @Unique
     private static final EntityDataAccessor<Integer> STXCK_DATA_EXTRA_ITEM_COUNT;
-
-    @Unique
-    private boolean discardedTick = false;
 
     @Unique private long dilm$start;
 
@@ -89,17 +89,20 @@ public abstract class ItemEntityMixin extends Entity {
             )
     )
     private void tickInject(CallbackInfo ci) {
-        discardedTick = false;
-        refillItemStack(getThis());
-        if (level() instanceof ServerLevel server) ItemLoad.beforeAge(getThis(), server);
+        if (level() instanceof ServerLevel) refillItemStack(getThis());
+    }
+
+    @Inject(method = "tick", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/world/entity/item/ItemEntity;age:I", opcode = Opcodes.GETFIELD, ordinal = 0))
+    private void governExpiryAfterMotion(CallbackInfo ci) {
+        if (level() instanceof ServerLevel server && getThis().isAlive()) ItemLoad.beforeAge(getThis(), server);
     }
 
     @Inject(method = "isMergable", at = @At("HEAD"), cancellable = true)
     private void replaceIsMergable(CallbackInfoReturnable<Boolean> cir) {
         var self = getThis();
         cir.setReturnValue(ItemLoad.canMerge(self) && isMergable(self)
-                && !isBlackListItem(self.getItem())
-                && getExtraItemCount(self) < Staaaaaaaaaaaack.commonConfig.getMaxSize());
+                && !isBlackListItem(self.getItem()) && getExtraItemCount(self) <= Staaaaaaaaaaaack.commonConfig.getMaxSize());
     }
 
     @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
@@ -134,53 +137,30 @@ public abstract class ItemEntityMixin extends Entity {
         }
     }
 
-    @Inject(
-            method = "readAdditionalSaveData",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/nbt/CompoundTag;getCompound(Ljava/lang/String;)Lnet/minecraft/nbt/CompoundTag;"
-            )
-    )
+    @Inject(method = "readAdditionalSaveData", at = @At("RETURN"))
     private void readExtraItemCount(CompoundTag compoundTag, CallbackInfo ci) {
-        if (compoundTag.contains(EXTRA_ITEM_COUNT_TAG)) {
-            setExtraItemCount(getThis(), compoundTag.getInt(EXTRA_ITEM_COUNT_TAG));
-        }
+        // Loading without the key must not retain an earlier reserve. Do not
+        // coerce a wider numeric tag or clamp valid old piles to today's cap.
+        int saved = compoundTag.contains(EXTRA_ITEM_COUNT_TAG, Tag.TAG_INT) ? compoundTag.getInt(EXTRA_ITEM_COUNT_TAG) : 0;
+        setExtraItemCount(getThis(), ReserveCounts.loadedReserve(!getThis().getItem().isEmpty(), saved));
     }
 
-    @Inject(method = "setItem", at = @At("HEAD"), cancellable = true)
-    private void handleSetEmpty(ItemStack item, CallbackInfo ci) {
-        if (discardedTick) {
-            ci.cancel();
-            return;
-        }
-        if (item != ItemStack.EMPTY && !item.is(Items.AIR)) return;
+    @Redirect(method = "playerTouch", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/player/Inventory;add(Lnet/minecraft/world/item/ItemStack;)Z"))
+    private boolean syncPartialPickup(Inventory inventory, ItemStack stack) {
+        int before = stack.getCount();
+        boolean accepted = inventory.add(stack);
         var self = getThis();
-        if (getExtraItemCount(self) <= 0) return;
-        var copied = self.getItem().copy();
-        if (!copied.isEmpty()) {
-            self.setItem(copied);
-            copied.setCount(0);
-        }
-        ci.cancel();
+        if (!stack.isEmpty() && stack.getCount() < before && self.getItem() == stack) self.setItem(stack.copy());
+        return accepted;
     }
 
-    @Inject(method = "playerTouch", at = @At("RETURN"))
-    private void syncItemOnPickup(Player player, CallbackInfo ci) {
-        var self = getThis();
-        var item = self.getItem();
-        if (!item.isEmpty()) {
-            self.setItem(item.copy());
-        }
-    }
-
-    @Override
-    public void remove(RemovalReason reason) {
-        if (tryRefillItemStackOnEntityRemove(getThis(), reason)) {
-            discardedTick = true;
-            unsetRemoved();
-            return;
-        }
-        super.remove(reason);
+    @Redirect(method = "playerTouch", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/item/ItemEntity;discard()V"))
+    private void finishPlayerPickup(ItemEntity self) {
+        // Vanilla consumed its visible alias. A pickup callback may already
+        // have installed a new stack; do not discard that replacement.
+        if (self.getItem().isEmpty() && !refillAfterPickup(self)) self.discard();
     }
 
     private ItemEntity getThis() {

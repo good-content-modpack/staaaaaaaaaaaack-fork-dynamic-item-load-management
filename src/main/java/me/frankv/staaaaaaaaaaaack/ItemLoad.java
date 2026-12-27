@@ -7,6 +7,7 @@ import me.frankv.staaaaaaaaaaaack.mixin.ItemEntityAccessor;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 
 /** Server thread only. No extra world scans, chunk tickets, saved governor state or client sampling. */
@@ -22,7 +23,12 @@ public final class ItemLoad {
             counts.values().forEach(Long2IntOpenHashMap::clear);
         } else {
             policy.sample(System.nanoTime() - start, itemTime);
+            if (!policy.merging()) counts.clear();
         }
+    }
+
+    static void unloaded(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) counts.remove(level);
     }
 
     static void stopped(ServerStoppedEvent event) {
@@ -55,9 +61,11 @@ public final class ItemLoad {
         }
         var fields = (ItemEntityAccessor) drop;
         if (fields.getAge() < LoadPolicy.NORMAL_LIFETIME - 1) return;
-        // Never discard a multi-stack reservoir: upstream refills it on DISCARD.
-        if (drop.tickCount < LoadPolicy.GRACE || StxckUtil.getExtraItemCount(drop) > 0
-                || !policy.permitExpiry(density) || hasPartner(drop, level)) {
+        // Piles' reserves can only be spent by real pickups, not natural expiry.
+        if (drop.tickCount < LoadPolicy.GRACE || StxckUtil.getExtraItemCount(drop) > 0 || !policy.permitExpiry(density)) {
+            fields.setAge(LoadPolicy.NORMAL_LIFETIME - 2);
+        } else if (hasPartner(drop, level)) {
+            policy.expiryVetoed();
             fields.setAge(LoadPolicy.NORMAL_LIFETIME - 2);
         }
     }
@@ -70,7 +78,8 @@ public final class ItemLoad {
         double h = config.getMaxMergeDistanceHorizontal();
         var box = drop.getBoundingBox().inflate(h, config.getMaxMergeDistanceVertical(), h);
         return !level.getEntitiesOfClass(ItemEntity.class, box, other -> other != drop && other.isAlive()
-                && ordinary(other) && java.util.Objects.equals(drop.getOwner(), other.getOwner())
+                && canMerge(other) && StxckUtil.isMergable(other) && !StxckUtil.isBlackListItem(other.getItem())
+                && java.util.Objects.equals(drop.getOwner(), other.getOwner())
                 && StxckUtil.areMergable(drop, other)).isEmpty();
     }
 }

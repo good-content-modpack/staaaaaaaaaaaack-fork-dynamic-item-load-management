@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "staaaaaaaaaaaack.refmap.json",
   "mixins": [
+    "HopperPickupMixin",
     "ItemEntityAccessor",
     "ItemEntityMixin",
     "ItemStackAccessor"

@@ -1,3 +1,7 @@
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
+
 plugins {
     id 'java'
     id 'net.minecraftforge.gradle' version '6.0.54'
@@ -36,14 +40,36 @@ mixin {
 compileJava.options.incremental = false
 test { useJUnitPlatform() }
 jar {
+    destinationDirectory.set(layout.buildDirectory.dir('intermediates/jar'))
     from 'LICENSE'
     manifest.attributes('Implementation-Version': project.version)
     finalizedBy 'reobfJar'
 }
 tasks.register('verifyFull') { dependsOn 'check' }
-tasks.register('stageRuntimeJar', Copy) {
+def reobfuscatedJar = layout.buildDirectory.file('reobfJar/output.jar')
+tasks.matching { it.name == 'reobfJar' }.configureEach {
+    outputs.file(reobfuscatedJar)
+    outputs.upToDateWhen { false }
+    doFirst { Files.deleteIfExists(reobfuscatedJar.get().asFile.toPath()) }
+}
+def stagedJar = layout.buildDirectory.file("libs/${project.name}-${project.version}.jar")
+tasks.register('stageRuntimeJar') {
     dependsOn 'reobfJar'
-    from layout.buildDirectory.file('reobfJar/output.jar')
-    into layout.buildDirectory.dir('libs')
-    rename { "${project.name}-${project.version}.jar" }
+    inputs.file(reobfuscatedJar)
+    outputs.file(stagedJar)
+    doLast {
+        def source = reobfuscatedJar.get().asFile.toPath()
+        if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) || Files.size(source) == 0) {
+            throw new GradleException("Missing or empty Forge reobfuscated JAR: ${source}")
+        }
+        def target = stagedJar.get().asFile.toPath()
+        Files.createDirectories(target.parent)
+        def temporary = Files.createTempFile(target.parent, '.runtime-', '.part')
+        try {
+            Files.copy(source, temporary, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
 }

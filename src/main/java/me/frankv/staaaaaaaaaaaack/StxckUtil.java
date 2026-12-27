@@ -2,12 +2,12 @@ package me.frankv.staaaaaaaaaaaack;
 
 import me.frankv.staaaaaaaaaaaack.mixin.ItemEntityAccessor;
 import me.frankv.staaaaaaaaaaaack.mixin.ItemStackAccessor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -27,29 +27,53 @@ public class StxckUtil {
     }
 
     public static void refillItemStack(ItemEntity entity) {
-        var extraItemCount = getExtraItemCount(entity);
-        if (extraItemCount <= 0) return ;
-
         var stack = entity.getItem();
-        Optional.ofNullable(((ItemStackAccessor) (Object) stack).accessItem())
-                .map(Item::getMaxStackSize)
-                .ifPresent(maxSize -> {
-                    if (stack.getCount() == maxSize) return;
-                    var x = maxSize - stack.getCount();
-                    var refillCount = Math.min(x, extraItemCount);
-                    stack.grow(refillCount);
-                    setExtraItemCount(entity, extraItemCount - refillCount);
-                    entity.setItem(stack.copy());
-                });
+        if (stack.isEmpty() || getExtraItemCount(entity) <= 0) return;
+        var split = ReserveCounts.refill(stack.getCount(), getExtraItemCount(entity), stack.getMaxStackSize());
+        if (split.visible() != stack.getCount()) installSplit(entity, stack, split);
+    }
+
+    /** Called only at a specific native player/hopper pickup discard site. */
+    public static boolean refillAfterPickup(ItemEntity entity) {
+        int reserve = getExtraItemCount(entity);
+        if (entity.level().isClientSide || reserve <= 0) return false;
+        var stack = entity.getItem();
+        if (stack.isEmpty()) {
+            // Inventory.add mutates the entity's visible stack down to zero.
+            // Copy its persistent item/capability data without reviving that
+            // alias: vanilla still writes the picked-up count into it.
+            var item = ((ItemStackAccessor) (Object) stack).accessItem();
+            if (item == null || item == Items.AIR) return false;
+            var saved = stack.save(new CompoundTag());
+            saved.putString("id", BuiltInRegistries.ITEM.getKey(item).toString());
+            saved.putByte("Count", (byte) 1);
+            stack = ItemStack.of(saved);
+        }
+        if (stack.isEmpty()) return false;
+        var split = ReserveCounts.refill(0, reserve, stack.getMaxStackSize());
+        return split.visible() > 0 && installSplit(entity, stack, split);
+    }
+
+    private static boolean installSplit(ItemEntity entity, ItemStack template, ReserveCounts.Split split) {
+        var replacement = template.copyWithCount(split.visible());
+        if (replacement.isEmpty()) return false;
+        entity.setItem(replacement);
+        if (!ItemStack.matches(entity.getItem(), replacement)) return false;
+        setExtraItemCount(entity, split.reserve());
+        return true;
+    }
+
+    private static ReserveCounts.Split mergedSplit(ItemEntity consumer, ItemEntity supplier) {
+        var stack = consumer.getItem();
+        return ReserveCounts.merge(stack.getCount(), getExtraItemCount(consumer), stack.getMaxStackSize(),
+                Staaaaaaaaaaaack.commonConfig.getMaxSize(), getTotalCount(supplier));
     }
 
     public static boolean areMergable(ItemEntity itemEntity, ItemEntity itemEntity1) {
-        var maxExtraSize = Staaaaaaaaaaaack.commonConfig.getMaxSize();
-        if ((long) getTotalCount(itemEntity) + getTotalCount(itemEntity1) > Integer.MAX_VALUE
+        if (itemEntity == itemEntity1 || itemEntity.getItem().isEmpty() || itemEntity1.getItem().isEmpty()
                 || !Objects.equals(((ItemEntityAccessor) itemEntity).dilm$getTarget(),
                                    ((ItemEntityAccessor) itemEntity1).dilm$getTarget())
-                || (maxExtraSize - getExtraItemCount(itemEntity) < getTotalCount(itemEntity1)
-                && maxExtraSize - getExtraItemCount(itemEntity1) < getTotalCount(itemEntity))) {
+                || (mergedSplit(itemEntity, itemEntity1) == null && mergedSplit(itemEntity1, itemEntity) == null)) {
             return false;
         }
 
@@ -68,11 +92,6 @@ public class StxckUtil {
         return !itemStack1.hasTag() || Objects.equals(itemStack1.getTag(), itemStack.getTag());
     }
 
-    public static void grow(ItemEntity entity, int count) {
-        setExtraItemCount(entity, getExtraItemCount(entity) + count);
-        refillItemStack(entity);
-    }
-
     public static boolean isMergable(ItemEntity entity) {
         var accessor = (ItemEntityAccessor) entity;
         var pickupDelay = accessor.getPickupDelay();
@@ -87,7 +106,9 @@ public class StxckUtil {
             case ITEM_COUNT -> () -> StxckUtil.getTotalCountOverlayText(entity, alwaysShowItemCount);
             case STACK_COUNT -> () -> {
                 var maxStackSize = entity.getItem().getMaxStackSize();
-                var stackCount = (int) Math.ceil((double) getTotalCount(entity) / maxStackSize);
+                var total = getTotalCount(entity);
+                if (maxStackSize <= 0 || total <= 0) return Optional.empty();
+                long stackCount = (total + maxStackSize - 1) / maxStackSize;
                 var show = stackCount > 1 || alwaysShowItemCount;
                 return show ? Optional.of(String.format("%dx", stackCount)) : Optional.empty();
             };
@@ -112,8 +133,8 @@ public class StxckUtil {
         return Optional.empty();
     }
 
-    public static int getTotalCount(ItemEntity entity) {
-        return entity.getItem().getCount() + getExtraItemCount(entity);
+    public static long getTotalCount(ItemEntity entity) {
+        return ReserveCounts.total(entity.getItem().getCount(), getExtraItemCount(entity));
     }
 
     public static int getExtraItemCount(ItemEntity entity) {
@@ -124,44 +145,25 @@ public class StxckUtil {
         entity.getEntityData().set(DATA_EXTRA_ITEM_COUNT, count);
     }
 
-    public static boolean tryRefillItemStackOnEntityRemove(Entity entity, Entity.RemovalReason reason) {
-        if (!entity.getType().equals(EntityType.ITEM) || !reason.equals(Entity.RemovalReason.DISCARDED)) return false;
-
-        var itemEntity = (ItemEntity) entity;
-        if (getExtraItemCount(itemEntity) <= 0) return false;
-
-        var copied = itemEntity.getItem().copy();
-        itemEntity.setItem(copied);
-        copied.setCount(0);
-        refillItemStack(itemEntity);
-        return true;
-    }
-
-    public static void tryToMerge(ItemEntity itemEntity, ItemEntity itemEntity1) {
-        tryToMerge(itemEntity, itemEntity1, false);
-    }
-
-    public static void tryToMerge(ItemEntity itemEntity, ItemEntity itemEntity1, boolean mergeToExisted) {
-        if (Objects.equals(itemEntity.getOwner(), itemEntity1.getOwner())
-                && areMergable(itemEntity, itemEntity1)
-        ) {
-            if (mergeToExisted || getTotalCount(itemEntity1) < getTotalCount(itemEntity)) {
-                merge(itemEntity, itemEntity1);
-            } else {
-                merge(itemEntity1, itemEntity);
-            }
+    public static void tryToMerge(ItemEntity first, ItemEntity second) {
+        if (!first.isAlive() || !second.isAlive() || !Objects.equals(first.getOwner(), second.getOwner())
+                || !areMergable(first, second)) return;
+        ItemEntity consumer = getTotalCount(second) < getTotalCount(first) ? first : second;
+        ItemEntity supplier = consumer == first ? second : first;
+        var split = mergedSplit(consumer, supplier);
+        if (split == null) {
+            split = mergedSplit(supplier, consumer);
+            if (split == null) return;
+            ItemEntity preferred = consumer;
+            consumer = supplier;
+            supplier = preferred;
         }
-    }
+        if (!installSplit(consumer, consumer.getItem(), split)) return;
 
-    public static void merge(ItemEntity consumer, ItemEntity supplier) {
         var consumerAccessor = (ItemEntityAccessor) consumer;
         var supplierAccessor = (ItemEntityAccessor) supplier;
-
         consumerAccessor.setPickupDelay(Math.max(consumerAccessor.getPickupDelay(), supplierAccessor.getPickupDelay()));
         consumerAccessor.setAge(Math.min(consumerAccessor.getAge(), supplierAccessor.getAge()));
-
-        grow(consumer, getTotalCount(supplier));
-
         setExtraItemCount(supplier, 0);
         supplier.setItem(ItemStack.EMPTY);
         supplier.discard();

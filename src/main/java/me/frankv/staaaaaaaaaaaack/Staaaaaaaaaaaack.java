@@ -10,27 +10,22 @@ import net.minecraft.world.item.Item;
 
 import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
+import java.util.function.IntConsumer;
 
 public class Staaaaaaaaaaaack {
     public static final String MODID = "staaaaaaaaaaaack";
 
     public static final TagKey<Item> BLACK_LIST_TAG = TagKey.create(Registries.ITEM, new ResourceLocation(MODID, "blacklist"));
-    private static Set<Item> itemBlackList;
+    private static volatile Set<Item> itemBlackList = Set.of();
 
     public static StxckCommonConfig commonConfig;
     public static StxckClientConfig clientConfig;
 
-    public static Function<ResourceLocation, Item> registriesFetcher;
-
+    static void reloadItemBlackList(Function<ResourceLocation, Item> lookup, IntConsumer warn) {
+        itemBlackList = BlacklistConfig.resolve(commonConfig.getItemBlackList(), lookup, warn);
+    }
 
     public static Set<Item> getItemBlackList() {
-        if (itemBlackList == null) {
-            itemBlackList = commonConfig.getItemBlackList().stream()
-                    .map(ResourceLocation::new)
-                    .map(registriesFetcher)
-                    .collect(Collectors.toUnmodifiableSet());
-        }
         return itemBlackList;
     }
 }

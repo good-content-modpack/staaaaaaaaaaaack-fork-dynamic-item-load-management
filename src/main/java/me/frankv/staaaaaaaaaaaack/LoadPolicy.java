@@ -10,7 +10,7 @@ final class LoadPolicy {
     private static final int QUIET = 100;
     private final long[] server = new long[WINDOW], items = new long[WINDOW];
     private long serverTime, itemTime;
-    private int index, pressureTicks, quietTicks;
+    private int index, pressureTicks, quietTicks, candidates, nextPreflight;
     private boolean spent;
 
     void sample(long tickNanos, long itemNanos) {
@@ -19,9 +19,11 @@ final class LoadPolicy {
         server[index] = tickNanos;
         items[index] = itemNanos;
         index = (index + 1) % WINDOW;
+        if (!spent) nextPreflight = 0; // The previous cursor may now be beyond the last candidate.
+        candidates = 0;
         spent = false;
         if (serverTime <= WINDOW * 50_000_000L || itemTime < WINDOW * 5_000_000L) {
-            pressureTicks = quietTicks = 0;
+            pressureTicks = quietTicks = nextPreflight = 0;
         } else if (pressureTicks < SUSTAINED) {
             pressureTicks++;
         } else if (quietTicks < QUIET) {
@@ -32,10 +34,16 @@ final class LoadPolicy {
     boolean merging() { return pressureTicks == SUSTAINED; }
     void merged() { quietTicks = 0; }
 
-    // Only a crowded local chunk may spend the single server-wide expiry slot per tick.
+    // Only one crowded candidate may run the local preflight per tick. If a
+    // candidate is vetoed, start after its ordinal on the next tick instead
+    // of repeatedly starving every candidate later in the tick order.
     boolean permitExpiry(int localEntities) {
         if (!merging() || quietTicks < QUIET || spent || localEntities < 16) return false;
+        if (candidates++ < nextPreflight) return false;
         spent = true;
+        nextPreflight = 0;
         return true;
     }
+
+    void expiryVetoed() { nextPreflight = candidates; }
 }
