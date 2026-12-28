@@ -3,6 +3,7 @@ package me.frankv.staaaaaaaaaaaack.mixin.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import me.frankv.staaaaaaaaaaaack.client.ItemCountRenderer;
 import me.frankv.staaaaaaaaaaaack.Staaaaaaaaaaaack;
+import me.frankv.staaaaaaaaaaaack.StxckUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -33,21 +34,29 @@ public abstract class LevelRendererMixin {
             MultiBufferSource bufferSource,
             CallbackInfo ci
     ) {
-        var entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-        if (entityRenderDispatcher.camera == null) return;
-        var accessor = (EntityRenderDispatcherAccessor) entityRenderDispatcher;
+        if (!(entity instanceof ItemEntity itemEntity) || !Minecraft.renderNames()) return;
+        var minecraft = Minecraft.getInstance();
+        if (minecraft.player != null && minecraft.player.isShiftKeyDown()) return;
+        var dispatcher = minecraft.getEntityRenderDispatcher();
+        if (dispatcher.camera == null) return;
         var maxDistance = Staaaaaaaaaaaack.clientConfig.getMinItemCountRenderDistance();
-        if (entityRenderDispatcher.distanceToSqr(entity) > maxDistance * maxDistance) return;
-        if (entity instanceof ItemEntity itemEntity) {
-            var offset = entityRenderDispatcher.getRenderer(entity).getRenderOffset(entity, partialTicks);
-            var light = entityRenderDispatcher.getPackedLightCoords(entity, partialTicks);
-            var nx = Mth.lerp(partialTicks, entity.xOld, entity.getX()) - x + offset.x();
-            var ny = Mth.lerp(partialTicks, entity.yOld, entity.getY()) - y + offset.y();
-            var nz = Mth.lerp(partialTicks, entity.zOld, entity.getZ()) - z + offset.z();
+        if (dispatcher.distanceToSqr(entity) > maxDistance * maxDistance) return;
+        var text = StxckUtil.getOverlayText(itemEntity);
+        if (text.isEmpty()) return;
 
-            poseStack.pushPose();
+        var offset = dispatcher.getRenderer(entity).getRenderOffset(entity, partialTicks);
+        // This inject cannot read the dispatcher call's operand-stack light argument.
+        // Only rendered labels need a second lookup; avoid intercepting vanilla draws.
+        var light = dispatcher.getPackedLightCoords(entity, partialTicks);
+        var nx = Mth.lerp(partialTicks, entity.xOld, entity.getX()) - x + offset.x();
+        var ny = Mth.lerp(partialTicks, entity.yOld, entity.getY()) - y + offset.y();
+        var nz = Mth.lerp(partialTicks, entity.zOld, entity.getZ()) - z + offset.z();
+        poseStack.pushPose();
+        try {
             poseStack.translate(nx, ny, nz);
-            ItemCountRenderer.renderItemCount(itemEntity, poseStack, bufferSource, light, accessor);
+            ItemCountRenderer.renderItemCount(itemEntity, text.get(), poseStack, bufferSource, light,
+                    (EntityRenderDispatcherAccessor) dispatcher);
+        } finally {
             poseStack.popPose();
         }
     }

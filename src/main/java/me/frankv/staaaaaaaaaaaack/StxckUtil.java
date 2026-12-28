@@ -12,7 +12,6 @@ import net.minecraft.world.item.Items;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiPredicate;
-import java.util.function.Supplier;
 
 public class StxckUtil {
     public static final String EXTRA_ITEM_COUNT_TAG = "StxckExtraItemCount";
@@ -99,19 +98,19 @@ public class StxckUtil {
         return entity.isAlive() && pickupDelay != 32767 && age != -32768 && age < 6000;
     }
 
-    public static Supplier<Optional<String>> getOverlayTextSupplier(ItemEntity entity) {
+    public static Optional<String> getOverlayText(ItemEntity entity) {
         boolean alwaysShowItemCount = Staaaaaaaaaaaack.clientConfig.isAlwaysShowItemCount();
 
-        return switch(Staaaaaaaaaaaack.clientConfig.getOverlayDisplayMode()) {
-            case ITEM_COUNT -> () -> StxckUtil.getTotalCountOverlayText(entity, alwaysShowItemCount);
-            case STACK_COUNT -> () -> {
+        return switch (Staaaaaaaaaaaack.clientConfig.getOverlayDisplayMode()) {
+            case ITEM_COUNT -> getTotalCountOverlayText(entity, alwaysShowItemCount);
+            case STACK_COUNT -> {
                 var maxStackSize = entity.getItem().getMaxStackSize();
                 var total = getTotalCount(entity);
-                if (maxStackSize <= 0 || total <= 0) return Optional.empty();
+                if (maxStackSize <= 0 || total <= 0) yield Optional.empty();
                 long stackCount = (total + maxStackSize - 1) / maxStackSize;
                 var show = stackCount > 1 || alwaysShowItemCount;
-                return show ? Optional.of(String.format("%dx", stackCount)) : Optional.empty();
-            };
+                yield show ? Optional.of(String.format("%dx", stackCount)) : Optional.empty();
+            }
         };
     }
 
